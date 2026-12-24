@@ -832,7 +832,7 @@ pub fn run(path: &Path, test: bool) -> Result<()> {
         // IPC and CLI requests wake immediately; the timeout bounds property,
         // configuration and service-lifetime checks while otherwise idle.
         unsafe {
-            libc::poll(ready.as_mut_ptr(), ready.len() as _, 50);
+            libc::poll(ready.as_mut_ptr(), ready.len() as _, 1000);
         }
     }
     d.stop("disabled", "Service stopped");

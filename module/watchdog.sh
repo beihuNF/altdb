@@ -35,7 +35,7 @@ while [ ! -f "$MODDIR/disable" ] && [ ! -f "$MODDIR/remove" ]; do
   PID=$!
   while kill -0 "$PID" 2>/dev/null; do
     check_stop
-    sleep 1
+    sleep 5
   done
   wait "$PID"
   RESULT=$?
