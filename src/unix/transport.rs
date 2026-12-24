@@ -432,14 +432,30 @@ impl Connection {
                 continue;
             }
             let had_pending = !s.pending.is_empty();
+            let mut write_failed = false;
             match s.flush_pending() {
                 Ok(progress) => work |= progress,
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::BrokenPipe
+                            | io::ErrorKind::ConnectionReset
+                            | io::ErrorKind::WriteZero
+                    ) =>
+                {
+                    // The service may have written its final output (such as
+                    // shell,v2 EXIT) and closed before our last input drained.
+                    // Drop undeliverable input and keep reading until EOF.
+                    s.pending.clear();
+                    s.offset = 0;
+                    write_failed = true;
+                }
                 Err(_) => {
                     closed.push(id);
                     continue;
                 }
             }
-            if had_pending && s.pending.is_empty() && s.closing.is_none() {
+            if had_pending && s.pending.is_empty() && s.closing.is_none() && !write_failed {
                 events.push(Packet::new(OKAY, id, s.remote, vec![]));
             }
             // exec-in can send CLSE immediately after its last WRTE. Drain that
