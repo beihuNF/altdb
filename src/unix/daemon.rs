@@ -733,7 +733,8 @@ pub fn run(path: &Path, test: bool) -> Result<()> {
             if !d.store.config.enabled {
                 d.stop("disabled", "Disabled in settings");
             } else {
-                let (reason, waiting_settings) = if test {
+                let (reason, waiting_settings) = if test || d.store.config.backend != Backend::Tcp {
+                    // Unix and vsock do not conflict with native USB/wireless debugging or adbd.
                     (None, false)
                 } else {
                     match ksu::native_properties() {
