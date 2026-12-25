@@ -33,8 +33,14 @@ while [ ! -f "$MODDIR/disable" ] && [ ! -f "$MODDIR/remove" ]; do
   START=$(date +%s)
   "$MODDIR/bin/altdb" daemon 9>&- >"$STATE/service.log" 2>&1 &
   PID=$!
+  TS_TICKS=0
   while kill -0 "$PID" 2>/dev/null; do
     check_stop
+    TS_TICKS=$((TS_TICKS + 1))
+    if [ "$TS_TICKS" -ge 12 ]; then
+      TS_TICKS=0
+      [ -x "$MODDIR/ts.sh" ] && sh "$MODDIR/ts.sh" boot >/dev/null 2>&1 &
+    fi
     sleep 5
   done
   wait "$PID"
