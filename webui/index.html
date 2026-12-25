@@ -164,7 +164,7 @@
         </button>
       </div>
 
-      <section id="hero-card" class="card hero" data-state="starting">
+      <section id="hero-card" class="card hero" data-state="starting" data-tab-panel="overview">
         <div class="hero-top">
           <div class="status-group">
             <span id="state-pill" class="status-pill" data-tone="starting">
@@ -185,6 +185,7 @@
         </div>
         <p id="reason" class="status-reason" hidden></p>
         <div id="endpoints" class="commands"></div>
+        <div id="ts-hero-endpoint" class="commands" hidden></div>
         <div class="metrics">
           <div class="metric">
             <span id="connections" class="metric-value">0</span>
@@ -197,7 +198,7 @@
         </div>
       </section>
 
-      <section class="card" id="pair-card">
+      <section class="card" id="pair-card" data-tab-panel="overview">
         <div class="card-header">
           <h2 data-i18n="pair_title">Pair a computer</h2>
           <span id="pair-time" class="pill mono" data-i18n="pair_manual">Closed</span>
@@ -226,7 +227,7 @@
         </button>
       </section>
 
-      <section class="card">
+      <section class="card" id="settings-card" data-tab-panel="settings" hidden>
         <div class="card-header">
           <h2 data-i18n="settings">Settings</h2>
           <span id="unsaved-pill" class="pill warn" data-i18n="unsaved" hidden>Unsaved</span>
@@ -371,7 +372,88 @@
         </form>
       </section>
 
-      <section class="card" id="hosts-card">
+      <section class="card" id="ts-card" data-tab-panel="settings" hidden>
+        <div class="card-header">
+          <h2 data-i18n="ts_title">Tailscale</h2>
+          <span id="ts-status-pill" class="status-pill" data-tone="muted">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="ts-state" data-i18n="ts_not_installed">Not installed</span>
+          </span>
+        </div>
+        <div id="ts-auth-box" class="commands" hidden>
+          <p class="muted" data-i18n="ts_login_hint">
+            Open this link in a browser to authorize this device:
+          </p>
+        </div>
+        <p id="ts-error" class="status-reason" hidden></p>
+        <div class="settings-group">
+          <label class="setting-row">
+            <strong data-i18n="ts_enable">Enable</strong>
+            <input id="ts-enabled" class="switch" type="checkbox" role="switch" disabled />
+          </label>
+          <details class="ts-advanced">
+            <summary data-i18n="ts_advanced">Advanced</summary>
+            <div class="setting-row">
+              <label for="ts-policy"><strong data-i18n="ts_power_policy">Power policy</strong></label>
+              <select id="ts-policy" class="context-input">
+                <option value="always" data-i18n="ts_policy_always">Always</option>
+                <option value="wifi_or_charging" data-i18n="ts_policy_wifi_or_charging">
+                  Wi-Fi or charging
+                </option>
+                <option value="wifi" data-i18n="ts_policy_wifi">Wi-Fi only</option>
+                <option value="charging" data-i18n="ts_policy_charging">Charging only</option>
+              </select>
+            </div>
+            <div class="setting-row">
+              <label for="ts-port"><strong data-i18n="ts_port">Port</strong></label>
+              <input
+                id="ts-port"
+                class="port-input"
+                type="number"
+                min="1024"
+                max="65535"
+                inputmode="numeric"
+                placeholder="Follow altdb"
+                data-i18n-placeholder="ts_port_placeholder"
+              />
+            </div>
+            <div class="setting-row">
+              <label for="ts-auth-key"><strong data-i18n="ts_auth_key">Auth key</strong></label>
+              <input
+                id="ts-auth-key"
+                class="context-input"
+                type="password"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                placeholder="tskey-auth-..."
+                data-i18n-placeholder="ts_auth_key_placeholder"
+              />
+            </div>
+            <div class="setting-row">
+              <label for="ts-url"><strong data-i18n="ts_download_url">Binary URL</strong></label>
+              <input
+                id="ts-url"
+                class="context-input"
+                type="url"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+              />
+            </div>
+          </details>
+        </div>
+        <div class="form-actions">
+          <div class="form-buttons">
+            <button id="ts-install" class="btn-secondary" type="button" data-i18n="ts_install">
+              Download
+            </button>
+            <button id="ts-save" class="btn-primary" type="button" data-i18n="ts_save">Save</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" id="hosts-card" data-tab-panel="overview">
         <div class="card-header">
           <h2 data-i18n="hosts">Paired computers</h2>
         </div>
@@ -380,7 +462,7 @@
         </div>
       </section>
 
-      <section class="card">
+      <section class="card" id="logs-card" data-tab-panel="logs" hidden>
         <div class="card-header">
           <h2 data-i18n="logs">Diagnostics</h2>
           <div class="header-actions">
@@ -397,6 +479,60 @@
         </div>
       </section>
     </main>
+
+    <nav class="dock" aria-label="Navigation">
+      <span class="dock-indicator" aria-hidden="true"></span>
+      <button type="button" class="dock-item" data-tab="overview" aria-pressed="true">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <rect width="7" height="7" x="3" y="3" rx="1.5" />
+          <rect width="7" height="7" x="14" y="3" rx="1.5" />
+          <rect width="7" height="7" x="3" y="14" rx="1.5" />
+          <rect width="7" height="7" x="14" y="14" rx="1.5" />
+        </svg>
+        <span data-i18n="tab_overview">Overview</span>
+      </button>
+      <button type="button" class="dock-item" data-tab="logs" aria-pressed="false">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M4 6h16" />
+          <path d="M4 12h16" />
+          <path d="M4 18h10" />
+        </svg>
+        <span data-i18n="tab_logs">Logs</span>
+      </button>
+      <button type="button" class="dock-item" data-tab="settings" aria-pressed="false">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="3" />
+          <path
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 .99-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51.99H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+          />
+        </svg>
+        <span data-i18n="tab_settings">Settings</span>
+      </button>
+    </nav>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
   </body>

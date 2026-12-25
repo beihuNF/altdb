@@ -673,8 +673,8 @@ function render(status: Status) {
   get('connections').textContent = String(status.connections);
   get('host-count').textContent = String(status.hosts.length);
   get('paired-count').hidden = direct;
-  get('pair-card').hidden = direct;
-  get('hosts-card').hidden = direct;
+  get('pair-card').hidden = direct || activeTab !== 'overview';
+  get('hosts-card').hidden = direct || activeTab !== 'overview';
 
   renderCommands('endpoints', status.endpoints, 'connect');
   get('pair-panel').hidden = !status.pairing;
@@ -800,7 +800,11 @@ function localize() {
   document.querySelectorAll<HTMLElement>('[data-i18n-aria-label]').forEach((node) => {
     node.setAttribute('aria-label', t(node.dataset.i18nAriaLabel as MessageKey));
   });
+  document.querySelectorAll<HTMLInputElement>('[data-i18n-placeholder]').forEach((node) => {
+    node.placeholder = t(node.dataset.i18nPlaceholder as MessageKey);
+  });
   syncLanguageDropdown();
+  syncDockIndicator();
   if (current) render(current);
   else if (unavailable) {
     get('state').textContent = t('unavailable');
@@ -874,7 +878,11 @@ get<HTMLInputElement>('enabled').addEventListener('change', () => {
   void action(
     { op: 'configure', config: { ...current.config, enabled: next } },
     next ? 'toggled_on' : 'toggled_off',
-  );
+  ).then(() => {
+    void runTs([next ? 'boot' : 'stop']).catch(() => {
+      /* Companion binary may not be installed. */
+    });
+  });
 });
 
 document.querySelectorAll<HTMLButtonElement>('#backend-group button').forEach((btn) => {
@@ -999,8 +1007,372 @@ async function refresh() {
   }
 }
 
+type TsStatus = {
+  installed: boolean;
+  version: string;
+  running: boolean;
+  pid: number;
+  enabled: boolean;
+  port: number;
+  socket: string;
+  has_auth_key: boolean;
+  download_url: string;
+  power_policy?: string;
+  detail: null | {
+    state?: string;
+    ipv4?: string | null;
+    ipv6?: string | null;
+    auth_url?: string | null;
+    active_conns?: number;
+    error?: string | null;
+  };
+};
+
+type TsUpdateCheck = {
+  ok: boolean;
+  installed: boolean;
+  has_update: boolean;
+  current_sha: string;
+  latest_sha: string;
+};
+
+const TS_SCRIPT = '/data/adb/modules/altdb/ts.sh';
+let tsBusy = false;
+let tsInstalled = false;
+
+function shQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+async function runTsRaw<T>(args: string[]): Promise<T> {
+  const command = `sh ${TS_SCRIPT} ${args.map(shQuote).join(' ')}`;
+  const { errno, stdout, stderr } = await exec(command);
+  if (errno !== 0) {
+    throw new Error((stderr || stdout || '').trim() || `exit ${errno}`);
+  }
+  return JSON.parse(stdout.trim()) as T;
+}
+
+function runTs(args: string[]): Promise<TsStatus> {
+  return runTsRaw<TsStatus>(args);
+}
+
+function renderTsStatus(st: TsStatus) {
+  const pill = get('ts-status-pill');
+  const label = get('ts-state');
+  const errEl = get('ts-error');
+  const heroEpEl = get('ts-hero-endpoint');
+  const authBox = get('ts-auth-box');
+  const enabledEl = get<HTMLInputElement>('ts-enabled');
+  const portEl = get<HTMLInputElement>('ts-port');
+  const urlEl = get<HTMLInputElement>('ts-url');
+  const policyEl = get<HTMLSelectElement>('ts-policy');
+  const installBtn = get<HTMLButtonElement>('ts-install');
+
+  tsInstalled = st.installed;
+  enabledEl.checked = st.enabled;
+  enabledEl.disabled = !st.installed || tsBusy;
+  if (document.activeElement !== portEl) {
+    portEl.value = st.port > 0 ? String(st.port) : '';
+  }
+  if (document.activeElement !== urlEl) urlEl.value = st.download_url || '';
+  if (document.activeElement !== policyEl) policyEl.value = st.power_policy || 'always';
+  installBtn.disabled = tsBusy;
+  if (!tsBusy) {
+    installBtn.textContent = t(st.installed ? 'ts_update' : 'ts_install');
+  }
+
+  const detailState = st.detail?.state;
+  if (!st.installed) {
+    pill.dataset.tone = 'muted';
+    label.textContent = t('ts_not_installed');
+  } else if (!st.running) {
+    if (detailState === 'error') {
+      pill.dataset.tone = 'danger';
+      label.textContent = t('ts_error');
+    } else {
+      pill.dataset.tone = 'muted';
+      label.textContent = `${t('ts_stopped')}${st.version ? ` v${st.version}` : ''}`;
+    }
+  } else if (detailState === 'needs_login') {
+    pill.dataset.tone = 'warn';
+    label.textContent = t('ts_needs_login');
+  } else if (detailState === 'error') {
+    pill.dataset.tone = 'danger';
+    label.textContent = t('ts_error');
+  } else if (detailState === 'running') {
+    pill.dataset.tone = 'ok';
+    label.textContent = `${t('ts_running')}${st.version ? ` v${st.version}` : ''}`;
+  } else {
+    pill.dataset.tone = 'starting';
+    label.textContent = t('ts_starting');
+  }
+
+  if (st.detail?.error) {
+    errEl.hidden = false;
+    errEl.textContent = st.detail.error;
+  } else {
+    errEl.hidden = true;
+    errEl.textContent = '';
+  }
+
+  if (
+    st.running &&
+    detailState === 'needs_login' &&
+    st.detail?.auth_url &&
+    st.detail.auth_url.startsWith('https://')
+  ) {
+    const authUrl = st.detail.auth_url;
+    if (authBox.dataset.authUrl !== authUrl) {
+      const hint = document.createElement('p');
+      hint.className = 'muted';
+      hint.textContent = t('ts_login_hint');
+      const row = document.createElement('div');
+      row.className = 'ts-auth-row';
+      const link = document.createElement('a');
+      link.className = 'command ts-auth-link';
+      link.href = authUrl;
+      link.addEventListener('click', (event) => {
+        event.preventDefault();
+        // Launch the system browser directly since KernelSU WebView may block target="_blank".
+        void exec(`am start -a android.intent.action.VIEW -d ${shQuote(authUrl)}`).catch(() => {
+          void copyWithToast(authUrl, 'copied');
+        });
+      });
+      const text = document.createElement('span');
+      text.className = 'mono';
+      text.textContent = authUrl;
+      link.append(text);
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'btn-secondary ts-copy-btn';
+      copyBtn.append(makeIcon('copy'));
+      copyBtn.setAttribute('aria-label', t('copy'));
+      copyBtn.addEventListener('click', () => {
+        void copyWithToast(authUrl, 'copied');
+      });
+      row.append(link, copyBtn);
+      authBox.replaceChildren(hint, row);
+      authBox.dataset.authUrl = authUrl;
+    }
+    authBox.hidden = false;
+  } else {
+    authBox.hidden = true;
+    delete authBox.dataset.authUrl;
+  }
+
+  if (st.running && st.detail?.ipv4) {
+    const addr = `${st.detail.ipv4}:${st.port}`;
+    if (!heroEpEl.querySelector('.ts-hero-details')) {
+      const details = document.createElement('details');
+      details.className = 'ts-advanced ts-hero-details';
+      const summary = document.createElement('summary');
+      summary.textContent = 'Tailscale';
+      const list = document.createElement('div');
+      list.id = 'ts-hero-commands';
+      list.className = 'commands';
+      details.append(summary, list);
+      heroEpEl.replaceChildren(details);
+    }
+    // Reuse native renderCommands so layout, signature caching, and copy feedback match altdb.
+    renderCommands('ts-hero-commands', [addr], 'connect');
+    heroEpEl.hidden = false;
+  } else {
+    heroEpEl.hidden = true;
+    heroEpEl.replaceChildren();
+  }
+}
+
+async function refreshTsStatus() {
+  if (tsBusy || document.hidden) return;
+  try {
+    renderTsStatus(await runTs(['status']));
+  } catch {
+    /* Module script may be unavailable during host preview. */
+  }
+}
+
+get('ts-install').addEventListener('click', () => {
+  if (tsBusy) return;
+  const btn = get<HTMLButtonElement>('ts-install');
+  const url = get<HTMLInputElement>('ts-url').value.trim();
+  tsBusy = true;
+  btn.disabled = true;
+
+  const doInstall = () => {
+    btn.textContent = t('ts_installing');
+    return runTs(url ? ['install', url] : ['install']).then((st) => {
+      renderTsStatus(st);
+      showToast('updated');
+    });
+  };
+
+  const task = tsInstalled
+    ? (() => {
+        btn.textContent = t('ts_checking');
+        return runTsRaw<TsUpdateCheck>(url ? ['check-update', url] : ['check-update']).then(
+          (check) => {
+            if (!check.has_update) {
+              showToast('ts_up_to_date');
+              return;
+            }
+            const shortSha = (check.latest_sha || '').slice(0, 8) || 'new';
+            if (!window.confirm(t('ts_update_confirm').replace('{hash}', shortSha))) {
+              return;
+            }
+            return doInstall();
+          },
+        );
+      })()
+    : doInstall();
+
+  void task
+    .catch((err) => {
+      showError('error_detail', err instanceof Error ? err.message : String(err));
+    })
+    .finally(() => {
+      tsBusy = false;
+      btn.disabled = false;
+      btn.textContent = t(tsInstalled ? 'ts_update' : 'ts_install');
+      void refreshTsStatus();
+    });
+});
+
+get('ts-save').addEventListener('click', () => {
+  if (tsBusy) return;
+  const portInput = get<HTMLInputElement>('ts-port').value.trim();
+  const port = portInput
+    ? Number(portInput)
+    : current?.config.port_mode === 'fixed'
+      ? current.config.fixed_port
+      : 5555;
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+    showError('invalid_port');
+    return;
+  }
+  const enabled = get<HTMLInputElement>('ts-enabled').checked ? '1' : '0';
+  const url = get<HTMLInputElement>('ts-url').value.trim();
+  const policy = get<HTMLSelectElement>('ts-policy').value || 'always';
+  const keyInput = get<HTMLInputElement>('ts-auth-key');
+  const keyArg = keyInput.value.trim() ? keyInput.value.trim() : '__KEEP__';
+  const saveBtn = get<HTMLButtonElement>('ts-save');
+  tsBusy = true;
+  saveBtn.disabled = true;
+  void runTs(['save', enabled, String(port), '/data/adb/altdb/transport.sock', url, keyArg, policy])
+    .then((st) => {
+      keyInput.value = '';
+      renderTsStatus(st);
+      showToast('saved');
+    })
+    .catch((err) => {
+      showError('error_detail', err instanceof Error ? err.message : String(err));
+    })
+    .finally(() => {
+      tsBusy = false;
+      saveBtn.disabled = false;
+    });
+});
+
+get('ts-enabled').addEventListener('change', () => {
+  if (tsBusy) return;
+  const enabledEl = get<HTMLInputElement>('ts-enabled');
+  const enabled = enabledEl.checked ? '1' : '0';
+  const pill = get('ts-status-pill');
+  const label = get('ts-state');
+  // Optimistic UI feedback while the background process starts or stops.
+  pill.dataset.tone = enabled === '1' ? 'starting' : 'muted';
+  label.textContent = t(enabled === '1' ? 'ts_starting' : 'ts_stopped');
+  enabledEl.disabled = true;
+  tsBusy = true;
+  void runTs([enabled === '1' ? 'start' : 'stop'])
+    .then((st) => {
+      renderTsStatus(st);
+      showToast(enabled === '1' ? 'toggled_on' : 'toggled_off');
+    })
+    .catch((err) => {
+      showError('error_detail', err instanceof Error ? err.message : String(err));
+      void refreshTsStatus();
+    })
+    .finally(() => {
+      tsBusy = false;
+      enabledEl.disabled = false;
+    });
+});
+
+type TabId = 'overview' | 'logs' | 'settings';
+const tabStorageKey = 'altdb.tab';
+let activeTab: TabId = 'overview';
+try {
+  const saved = sessionStorage.getItem(tabStorageKey);
+  if (saved === 'overview' || saved === 'logs' || saved === 'settings') activeTab = saved;
+} catch {
+  /* Storage may be disabled in WebView. */
+}
+
+const tabOrder: TabId[] = ['overview', 'logs', 'settings'];
+let tsRefreshTimer = 0;
+
+function syncDockIndicator() {
+  const indicator = document.querySelector<HTMLElement>('.dock-indicator');
+  if (!indicator) return;
+  const idx = tabOrder.indexOf(activeTab);
+  // Three equal CSS grid columns allow pure GPU transform without layout reads.
+  indicator.style.transform = `translate3d(${idx * 100}%, 0, 0)`;
+}
+
+function setActiveTab(tab: TabId, animate = true) {
+  activeTab = tab;
+  if (tsRefreshTimer) {
+    window.clearTimeout(tsRefreshTimer);
+    tsRefreshTimer = 0;
+  }
+  try {
+    sessionStorage.setItem(tabStorageKey, tab);
+  } catch {
+    /* Storage may be disabled in WebView. */
+  }
+  const direct = current ? current.config.backend !== 'tcp' : false;
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('.dock-item[data-tab]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.tab === tab));
+  }
+  for (const panel of document.querySelectorAll<HTMLElement>('[data-tab-panel]')) {
+    const isCurrent = panel.dataset.tabPanel === tab;
+    const shouldHide =
+      panel.id === 'pair-card' || panel.id === 'hosts-card' ? direct || !isCurrent : !isCurrent;
+    const wasHidden = panel.hidden;
+    panel.classList.remove('tab-enter');
+    panel.hidden = shouldHide;
+    if (animate && !shouldHide && wasHidden) {
+      panel.classList.add('tab-enter');
+    }
+  }
+  syncDockIndicator();
+  if (tab === 'logs') {
+    void fetchLogs(true);
+  }
+  if (tab === 'settings') {
+    tsRefreshTimer = window.setTimeout(() => {
+      tsRefreshTimer = 0;
+      if (activeTab === 'settings') void refreshTsStatus();
+    }, 220);
+  }
+}
+
+window.addEventListener('resize', syncDockIndicator);
+
+for (const btn of document.querySelectorAll<HTMLButtonElement>('.dock-item[data-tab]')) {
+  btn.addEventListener('click', () => {
+    const tab = btn.dataset.tab as TabId | undefined;
+    if (tab && tab !== activeTab) setActiveTab(tab, true);
+  });
+}
+
 localize();
+setActiveTab(activeTab, false);
+window.requestAnimationFrame(syncDockIndicator);
 void refresh();
+void refreshTsStatus();
 window.setInterval(() => {
   void refresh();
-}, 1000);
+  void refreshTsStatus();
+}, 3000);
