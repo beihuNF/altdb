@@ -206,7 +206,10 @@ cmd_start() {
   fi
   ts_pid=$!
   echo "$ts_pid" >"$PID_FILE"
-  # Reduce OOM kill priority on Android; GOMEMLIMIT bounds heap growth.
+  # 脱离管理器 App 的 cgroup（避免退到后台后被 ColorOS/墓碑机制冻结），并降低 OOM 优先级。
+  for cg in /sys/fs/cgroup/cgroup.procs /dev/cpuset/cgroup.procs /dev/cpuctl/cgroup.procs; do
+    [ -w "$cg" ] && echo "$ts_pid" >"$cg" 2>/dev/null || true
+  done
   [ -w "/proc/$ts_pid/oom_score_adj" ] && echo -900 >"/proc/$ts_pid/oom_score_adj" 2>/dev/null || true
   sleep 1
   cmd_status
