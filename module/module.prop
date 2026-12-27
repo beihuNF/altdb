@@ -2,5 +2,5 @@ id=altdb
 name=altdb
 version=v@CARGO_VERSION@
 versionCode=@GIT_COMMIT_COUNT@
-author=Nullptr
+author=Nullptr, beihuNF
 description=Alternative adb server over TCP, vsock, or Unix socket
